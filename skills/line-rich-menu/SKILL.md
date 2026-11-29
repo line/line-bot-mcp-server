@@ -7,7 +7,12 @@ description: Design and publish a rich menu for a LINE Official Account. Use whe
 
 A rich menu is the tappable image shown at the bottom of a LINE chat. You make
 it from one image plus a list of tappable areas. This server does not draw the
-image for you: you prepare the image, then pass it to `create_rich_menu`.
+image for you: you prepare the image, then pass it to
+`create_rich_menu_from_image`.
+
+If the user only needs a plain menu with text labels, `create_rich_menu` is
+quicker: it renders a simple template image from 1 to 6 actions. Note that it
+sets the menu as default for every user immediately.
 
 ## Steps
 
@@ -15,8 +20,8 @@ image for you: you prepare the image, then pass it to `create_rich_menu`.
    every button before drawing anything.
 2. Draw the image as SVG using exactly those bounds, then convert it to PNG.
 3. Show the PNG to the user and wait for approval.
-4. Call `create_rich_menu` with the PNG path, the size and the areas. This only
-   creates the menu. Nobody sees it yet.
+4. Call `create_rich_menu_from_image` with the PNG path, the size and the
+   areas. This only creates the menu. Nobody sees it yet.
 5. Ask the user before showing it to everyone, then call
    `set_rich_menu_default` with the returned `richMenuId`.
 6. Call `get_rich_menu_assignment` to confirm which menu is shown.
@@ -33,7 +38,7 @@ picture and the tappable regions will not line up.
 | Height | 250 px or more |
 | Aspect ratio (width / height) | 1.45 or more |
 | File size | 1 MB or less |
-| Pixel size | Exactly the `size` you pass to `create_rich_menu` |
+| Pixel size | Exactly the `size` you pass to `create_rich_menu_from_image` |
 
 Common sizes are **2500x1686** (tall) and **2500x843** (short).
 
@@ -179,7 +184,7 @@ less, then look at it before showing it to the user. Flat colors and simple
 shapes keep a 2500x1686 PNG at a few hundred KB. If it is over 1 MB, simplify
 the drawing or export as JPEG.
 
-## Calling `create_rich_menu`
+## Calling `create_rich_menu_from_image`
 
 ```json
 {

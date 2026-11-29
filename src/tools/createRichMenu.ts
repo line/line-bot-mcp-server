@@ -6,202 +6,17 @@ import {
 } from "../common/response.js";
 import { AbstractTool } from "./AbstractTool.js";
 import { z } from "zod";
+import { Marp } from "@marp-team/marp-core";
+import puppeteer from "puppeteer";
 import fs from "fs";
 import path from "path";
+import os from "os";
+import { fileURLToPath } from "url";
 import { actionSchema } from "../common/schema/actionSchema.js";
+import { promises as fsp } from "fs";
 
-const MIN_WIDTH = 800;
-const MAX_WIDTH = 2500;
-const MIN_HEIGHT = 250;
-const MIN_ASPECT_RATIO = 1.45;
-const MAX_FILE_SIZE = 1_048_576; // 1MB
-const MAX_AREAS = 20;
-
-const PNG_SIGNATURE = Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]);
-
-export type ImageContentType = "image/png" | "image/jpeg";
-export type ImageDimensions = { width: number; height: number };
-export type AreaBounds = {
-  x: number;
-  y: number;
-  width: number;
-  height: number;
-};
-export type RichMenuImage = {
-  buffer: Buffer;
-  contentType: ImageContentType;
-  dimensions: ImageDimensions;
-};
-
-/**
- * Detect PNG or JPEG from the leading bytes of the file.
- * The file extension is not used.
- */
-export function detectImageContentType(
-  buffer: Buffer,
-): ImageContentType | undefined {
-  if (
-    buffer.length >= PNG_SIGNATURE.length &&
-    buffer.subarray(0, PNG_SIGNATURE.length).equals(PNG_SIGNATURE)
-  ) {
-    return "image/png";
-  }
-  if (
-    buffer.length >= 3 &&
-    buffer[0] === 0xff &&
-    buffer[1] === 0xd8 &&
-    buffer[2] === 0xff
-  ) {
-    return "image/jpeg";
-  }
-  return undefined;
-}
-
-/**
- * Read the width/height of a PNG or JPEG by parsing its header only.
- * No image decoding is performed and no extra dependency is needed.
- */
-export function readImageDimensions(
-  buffer: Buffer,
-  contentType: ImageContentType,
-): ImageDimensions {
-  if (contentType === "image/png") {
-    // PNG signature (8 bytes) + IHDR chunk: width at offset 16, height at offset 20.
-    if (buffer.length < 24) {
-      throw new Error("Invalid PNG file: the header is too short.");
-    }
-    return {
-      width: buffer.readUInt32BE(16),
-      height: buffer.readUInt32BE(20),
-    };
-  }
-
-  // JPEG: scan segments until a Start Of Frame (SOF) marker is found.
-  // SOF markers are 0xC0-0xCF, excluding DHT (0xC4), JPG (0xC8) and DAC (0xCC).
-  let offset = 2; // skip the SOI marker (0xFFD8)
-  while (offset + 9 <= buffer.length) {
-    if (buffer[offset] !== 0xff) {
-      offset++;
-      continue;
-    }
-    const marker = buffer[offset + 1];
-    if (
-      marker >= 0xc0 &&
-      marker <= 0xcf &&
-      marker !== 0xc4 &&
-      marker !== 0xc8 &&
-      marker !== 0xcc
-    ) {
-      return {
-        height: buffer.readUInt16BE(offset + 5),
-        width: buffer.readUInt16BE(offset + 7),
-      };
-    }
-    offset += 2 + buffer.readUInt16BE(offset + 2);
-  }
-  throw new Error(
-    "Invalid JPEG file: no Start Of Frame marker was found, so the image size cannot be read.",
-  );
-}
-
-/**
- * Load the image and check it against the requested rich menu size and the
- * LINE rich menu image requirements.
- * Every violation is collected so that the caller can fix them in one pass.
- * Throws an Error whose message lists the violations.
- */
-export function loadRichMenuImage(
-  imagePath: string,
-  size: ImageDimensions,
-): RichMenuImage {
-  if (!path.isAbsolute(imagePath)) {
-    throw new Error(
-      `imagePath must be an absolute path, but got "${imagePath}". Pass the full path to the image file.`,
-    );
-  }
-  if (!fs.existsSync(imagePath) || !fs.statSync(imagePath).isFile()) {
-    throw new Error(
-      `Image file not found at "${imagePath}". Pass the path to an existing PNG or JPEG file.`,
-    );
-  }
-
-  const buffer = fs.readFileSync(imagePath);
-  const contentType = detectImageContentType(buffer);
-  if (!contentType) {
-    throw new Error(
-      `"${imagePath}" is not a PNG or JPEG file. Convert the image to PNG or JPEG first.`,
-    );
-  }
-
-  const dimensions = readImageDimensions(buffer, contentType);
-  const { width, height } = dimensions;
-  const violations: string[] = [];
-
-  if (width !== size.width || height !== size.height) {
-    violations.push(
-      `The image is ${width}x${height} but size is ${size.width}x${size.height}. Export the image at exactly ${size.width}x${size.height}, or pass the image size as size.`,
-    );
-  }
-  if (buffer.length > MAX_FILE_SIZE) {
-    violations.push(
-      `File size is ${buffer.length} bytes but the maximum is ${MAX_FILE_SIZE} bytes (1MB). Compress or re-export the image.`,
-    );
-  }
-  if (width < MIN_WIDTH || width > MAX_WIDTH) {
-    violations.push(
-      `Width is ${width}px but must be between ${MIN_WIDTH} and ${MAX_WIDTH}px.`,
-    );
-  }
-  if (height < MIN_HEIGHT) {
-    violations.push(
-      `Height is ${height}px but must be at least ${MIN_HEIGHT}px.`,
-    );
-  }
-  if (height > 0 && width / height < MIN_ASPECT_RATIO) {
-    violations.push(
-      `Aspect ratio (width/height) is ${(width / height).toFixed(3)} but must be at least ${MIN_ASPECT_RATIO}. Make the image wider relative to its height (e.g. 2500x1686 or 2500x843).`,
-    );
-  }
-
-  if (violations.length > 0) {
-    throw new Error(
-      [
-        "The image cannot be used for this rich menu. Nothing was sent to LINE.",
-        ...violations.map(violation => `- ${violation}`),
-      ].join("\n"),
-    );
-  }
-
-  return { buffer, contentType, dimensions };
-}
-
-/**
- * Check that every tappable area fits inside the image.
- * Returns a list of violations (empty when all areas are valid).
- */
-export function findAreaViolations(
-  areas: { bounds: AreaBounds }[],
-  dimensions: ImageDimensions,
-): string[] {
-  const violations: string[] = [];
-  areas.forEach(({ bounds }, index) => {
-    const right = bounds.x + bounds.width;
-    const bottom = bounds.y + bounds.height;
-    if (right > dimensions.width || bottom > dimensions.height) {
-      violations.push(
-        `areas[${index}] (x=${bounds.x}, y=${bounds.y}, width=${bounds.width}, height=${bounds.height}) extends outside the ${dimensions.width}x${dimensions.height} image.`,
-      );
-    }
-  });
-  return violations;
-}
-
-const boundsSchema = z.object({
-  x: z.number().int().min(0).describe("Left edge of the area in pixels."),
-  y: z.number().int().min(0).describe("Top edge of the area in pixels."),
-  width: z.number().int().min(1).describe("Width of the area in pixels."),
-  height: z.number().int().min(1).describe("Height of the area in pixels."),
-});
+const RICHMENU_HEIGHT = 910;
+const RICHMENU_WIDTH = 1600;
 
 export default class CreateRichMenu extends AbstractTool {
   private client: LineBotClient;
@@ -217,134 +32,307 @@ export default class CreateRichMenu extends AbstractTool {
       {
         title: "Create Rich Menu",
         description:
-          "Create a rich menu from an image you prepared and its tappable areas. Read the line-rich-menu skill first for the available layouts and how to make the image. The rich menu is only created: it is NOT set as the default. Use set_rich_menu_default with the returned richMenuId to show it to users. Image requirements: PNG or JPEG, the same pixel size as size, width 800-2500px, height >= 250px, aspect ratio (width/height) >= 1.45, max 1MB.",
+          "Create a rich menu based on the given actions. Generate and upload a rich menu image based on the given action. This rich menu will be registered as the default.",
         inputSchema: z.object({
-          imagePath: z
-            .string()
-            .describe(
-              "Absolute path to a local PNG or JPEG file to use as the rich menu image.",
-            ),
           chatBarText: z
             .string()
             .describe(
               "Text displayed in the chat bar and this is also used as name of the rich menu to create",
             ),
-          size: z
-            .object({
-              width: z
-                .number()
-                .int()
-                .min(MIN_WIDTH)
-                .max(MAX_WIDTH)
-                .describe("Width of the rich menu in pixels (800-2500)."),
-              height: z
-                .number()
-                .int()
-                .min(MIN_HEIGHT)
-                .describe("Height of the rich menu in pixels (250 or more)."),
-            })
-            .describe(
-              "Size of the rich menu in pixels, e.g. 2500x1686 or 2500x843. The image must have exactly this size.",
-            ),
-          areas: z
-            .array(
-              z.object({
-                bounds: boundsSchema.describe(
-                  "Position and size of the tappable area, in pixels.",
-                ),
-                action: actionSchema.describe(
-                  "The action performed when the area is tapped.",
-                ),
-              }),
-            )
+          actions: z
+            .array(actionSchema)
             .min(1)
-            .max(MAX_AREAS)
-            .describe(
-              "The tappable areas of the rich menu. Each area must fit inside the image.",
-            ),
+            .max(6)
+            .describe("The actions of the rich menu."),
         }),
         annotations: {
-          destructiveHint: false,
+          destructiveHint: true,
         },
       },
-      async ({ imagePath, chatBarText, size, areas }) => {
+      async ({ chatBarText, actions }) => {
         // Flow:
-        // 1. Validate the image and the areas (nothing is sent to LINE on failure)
-        // 2. Create a rich menu whose size is the image size
-        // 3. Upload the image (delete the rich menu if the upload fails)
-        let image: RichMenuImage;
+        // 1. Validate the rich menu image
+        // 2. Create a rich menu
+        // 3. Generate a rich menu image
+        // 4. Upload the rich menu image
+        // 5. Set the rich menu as the default rich menu
+        let createRichMenuResponse: any = null;
+        let setImageResponse: any = null;
+        let setDefaultResponse: any = null;
+        const lineActions = actions as messagingApi.Action[];
         try {
-          image = loadRichMenuImage(imagePath, size);
-        } catch (error) {
-          return createErrorResponse(
-            error instanceof Error ? error.message : String(error),
-          );
-        }
-
-        const areaViolations = findAreaViolations(areas, size);
-        if (areaViolations.length > 0) {
-          return createErrorResponse(
-            [
-              "Some areas do not fit inside the image. Nothing was sent to LINE.",
-              ...areaViolations.map(violation => `- ${violation}`),
-            ].join("\n"),
-          );
-        }
-
-        const createRichMenuParams: messagingApi.RichMenuRequest = {
-          name: chatBarText,
-          chatBarText,
-          selected: true,
-          size,
-          areas: areas as messagingApi.RichMenuArea[],
-        };
-
-        let richMenuId: string;
-        try {
-          const createRichMenuResponse =
-            await this.client.createRichMenu(createRichMenuParams);
-          richMenuId = createRichMenuResponse.richMenuId;
-        } catch (error) {
-          return createErrorResponse(
-            `Failed to create the rich menu: ${error instanceof Error ? error.message : String(error)}`,
-          );
-        }
-
-        try {
-          const imageBlob = new Blob([new Uint8Array(image.buffer)], {
-            type: image.contentType,
-          });
-          await this.client.setRichMenuImage(richMenuId, imageBlob);
-        } catch (uploadError) {
-          // A rich menu without an image is useless, so remove it.
-          let cleanupError: string | undefined;
-          try {
-            await this.client.deleteRichMenu(richMenuId);
-          } catch (deleteError) {
-            cleanupError = `Failed to delete the rich menu ${richMenuId} that has no image: ${deleteError instanceof Error ? deleteError.message : String(deleteError)}. Delete it with delete_rich_menu.`;
+          // 1. Validate the rich menu image
+          if (lineActions.length < 1 || lineActions.length > 6) {
+            return createErrorResponse("Invalid actions length");
           }
+
+          // 2. Create a rich menu
+          const areas: Array<messagingApi.RichMenuArea> =
+            richmenuAreas(lineActions);
+          const createRichMenuParams = {
+            name: chatBarText,
+            chatBarText,
+            selected: true,
+            size: {
+              width: RICHMENU_WIDTH,
+              height: RICHMENU_HEIGHT,
+            },
+            areas,
+          };
+          createRichMenuResponse =
+            await this.client.createRichMenu(createRichMenuParams);
+          const richMenuId = createRichMenuResponse.richMenuId;
+
+          // 3. Generate a rich menu image
+          const richMenuImagePath = await generateRichMenuImage(lineActions);
+
+          // 4. Upload the rich menu image
+          const imageBuffer = fs.readFileSync(richMenuImagePath);
+          const imageType = "image/png";
+          const imageBlob = new Blob([imageBuffer], { type: imageType });
+          setImageResponse = await this.client.setRichMenuImage(
+            richMenuId,
+            imageBlob,
+          );
+
+          // 5. Set the rich menu as the default rich menu
+          setDefaultResponse = await this.client.setDefaultRichMenu(richMenuId);
+
+          return createSuccessResponse({
+            message: "Rich menu created successfully and set as default.",
+            richMenuId,
+            createRichMenuParams,
+            createRichMenuResponse,
+            setImageResponse,
+            setDefaultResponse,
+            richMenuImagePath,
+          });
+        } catch (error) {
+          console.error("Rich menu creation error:", error);
           return createErrorResponse(
             JSON.stringify({
-              error: `Failed to upload the rich menu image: ${uploadError instanceof Error ? uploadError.message : String(uploadError)}`,
-              richMenuId,
-              rolledBack: cleanupError === undefined,
-              cleanupError,
+              error: error instanceof Error ? error.message : String(error),
+              stack: error instanceof Error ? error.stack : undefined,
+              createRichMenuResponse,
+              setImageResponse,
+              setDefaultResponse,
             }),
           );
         }
-
-        return createSuccessResponse({
-          message:
-            "Rich menu created with the given image. It is not set as the default yet; call set_rich_menu_default with this richMenuId to show it to users.",
-          richMenuId,
-          createRichMenuParams,
-          image: {
-            path: imagePath,
-            contentType: image.contentType,
-            bytes: image.buffer.length,
-          },
-        });
       },
     );
   }
 }
+
+const __filename = fileURLToPath(import.meta.url);
+const __dirname = path.dirname(__filename);
+
+// Function to generate a rich menu image from a Markdown template
+async function generateRichMenuImage(
+  actions: messagingApi.Action[],
+): Promise<string> {
+  const templateNo = actions.length;
+  // Flow:
+  // 1. Read the Markdown template
+  // 2. Convert Markdown to HTML using Marp
+  // 3. Save the HTML as a temporary file
+  // 4. Use puppeteer to convert HTML to PNG
+  // 5. Delete the temporary HTML file
+  const richMenuImagePath = path.join(
+    os.tmpdir(),
+    `template-0${templateNo}-${Date.now()}.png`,
+  );
+  const serverPath =
+    process.env.SERVER_PATH || path.resolve(__dirname, "..", "..");
+  // 1. Read the Markdown template
+  const srcPath = path.join(
+    serverPath,
+    `richmenu-template/template-0${templateNo}.md`,
+  );
+  let content = await fsp.readFile(srcPath, "utf8");
+  for (let index = 0; index < actions.length; index++) {
+    const pattern = new RegExp(`<h3>item0${index + 1}</h3>`, "g");
+    content = content.replace(pattern, `<h3>${actions[index].label}</h3>`);
+  }
+
+  // 2. Convert Markdown to HTML using Marp
+  const marp = new Marp();
+  const { html, css } = marp.render(content);
+
+  // 3. Save the HTML as a temporary file with Japanese font support
+  const htmlContent = `
+    <!doctype html>
+    <html lang="ja">
+      <head>
+        <meta charset="UTF-8">
+        <style>
+          ${css}
+          * {
+            font-family: 'Noto Sans JP', 'IPAexGothic', 'IPAexMincho', 'Noto Sans CJK JP', sans-serif !important;
+            box-sizing: border-box;
+          }
+          html, body {
+            margin: 0;
+            padding: 0;
+            height: ${RICHMENU_HEIGHT}px;
+            overflow: hidden;
+          }
+          h3 {
+            font-weight: 500;
+            line-height: 1.4;
+            margin: 0;
+            padding: 0.4em 0;
+          }
+        </style>
+      </head>
+      <body>${html}</body>
+    </html>
+  `;
+  const tempHtmlPath = path.join(
+    os.tmpdir(),
+    `temp_marp_slide_${Date.now()}.html`,
+  );
+  await fsp.writeFile(tempHtmlPath, htmlContent, "utf8");
+
+  // 4. Use puppeteer to convert HTML to PNG with Docker-compatible settings
+  const browser = await puppeteer.launch({
+    headless: true,
+    executablePath: process.env.PUPPETEER_EXECUTABLE_PATH || undefined,
+    args: [
+      "--no-sandbox",
+      "--disable-setuid-sandbox",
+      "--disable-dev-shm-usage",
+      "--disable-gpu",
+      "--disable-web-security",
+      "--disable-features=VizDisplayCompositor",
+      "--no-first-run",
+      "--no-default-browser-check",
+      "--disable-default-apps",
+      "--disable-extensions",
+    ],
+  });
+  const page = await browser.newPage();
+  await page.setViewport({ width: RICHMENU_WIDTH, height: RICHMENU_HEIGHT });
+  await page.goto(`file://${tempHtmlPath}`, {
+    waitUntil: "networkidle0",
+  });
+
+  // Wait for fonts to load
+  await page.evaluate(() => document.fonts.ready);
+  await new Promise(resolve => setTimeout(resolve, 2000));
+
+  await page.screenshot({
+    path: richMenuImagePath as `${string}.png`,
+    clip: { x: 0, y: 0, width: RICHMENU_WIDTH, height: RICHMENU_HEIGHT },
+  });
+  await browser.close();
+
+  // Save image to output directory
+  const outputPath = path.join("/tmp", path.basename(richMenuImagePath));
+
+  try {
+    await fsp.copyFile(richMenuImagePath, outputPath);
+  } catch (error) {
+    console.warn(`Failed to save image to output directory: ${error}`);
+  } finally {
+    // 5. Delete the temporary HTML file
+    await fsp.unlink(tempHtmlPath);
+  }
+
+  return richMenuImagePath;
+}
+
+const richmenuAreas = (
+  actions: messagingApi.Action[],
+): messagingApi.RichMenuArea[] => {
+  const bounds = richmenuBounds(actions.length);
+  return actions.map((action, index) => {
+    return {
+      bounds: bounds[index],
+      action: action,
+    };
+  });
+};
+
+const richmenuBounds = (actionCount: number) => {
+  const boundsMap: { x: number; y: number; width: number; height: number }[][] =
+    [
+      [],
+      // template-01
+      [
+        {
+          x: 0,
+          y: 0,
+          width: RICHMENU_WIDTH,
+          height: RICHMENU_HEIGHT,
+        },
+      ],
+      // template-02
+      [0, 1].map(i => ({
+        x: (RICHMENU_WIDTH / 2) * i,
+        y: 0,
+        width: RICHMENU_WIDTH / 2,
+        height: RICHMENU_HEIGHT,
+      })),
+      // template-03
+      [
+        {
+          x: 0,
+          y: 0,
+          width: (RICHMENU_WIDTH / 3) * 2,
+          height: RICHMENU_HEIGHT,
+        },
+        ...[0, 1].map(i => ({
+          x: (RICHMENU_WIDTH / 3) * 2,
+          y: (RICHMENU_HEIGHT / 2) * i,
+          width: RICHMENU_WIDTH / 3,
+          height: RICHMENU_HEIGHT / 2,
+        })),
+      ],
+      // template-04
+      [0, 1]
+        .map(i =>
+          [0, 1].map(j => ({
+            x: (RICHMENU_WIDTH / 2) * j,
+            y: (RICHMENU_HEIGHT / 2) * i,
+            width: RICHMENU_WIDTH / 2,
+            height: RICHMENU_HEIGHT / 2,
+          })),
+        )
+        .flat(),
+      // template-05
+      [
+        {
+          x: 0,
+          y: 0,
+          width: (RICHMENU_WIDTH / 3) * 2,
+          height: RICHMENU_HEIGHT / 2,
+        },
+        {
+          x: (RICHMENU_WIDTH / 3) * 2,
+          y: 0,
+          width: RICHMENU_WIDTH / 3,
+          height: RICHMENU_HEIGHT / 2,
+        },
+        ...[0, 1, 2].map(i => ({
+          x: (RICHMENU_WIDTH / 3) * i,
+          y: RICHMENU_HEIGHT / 2,
+          width: RICHMENU_WIDTH / 3,
+          height: RICHMENU_HEIGHT / 2,
+        })),
+      ],
+      // template-06
+      [0, 1]
+        .map(i =>
+          [0, 1, 2].map(j => ({
+            x: (RICHMENU_WIDTH / 3) * j,
+            y: (RICHMENU_HEIGHT / 2) * i,
+            width: RICHMENU_WIDTH / 3,
+            height: RICHMENU_HEIGHT / 2,
+          })),
+        )
+        .flat(),
+    ];
+
+  return boundsMap[actionCount];
+};

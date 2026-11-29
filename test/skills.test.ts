@@ -23,7 +23,7 @@ describe("skills served over MCP", () => {
     );
 
     for (const tool of [
-      "create_rich_menu",
+      "create_rich_menu_from_image",
       "set_rich_menu_default",
       "get_rich_menu_assignment",
       "delete_rich_menu",
