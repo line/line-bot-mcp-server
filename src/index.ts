@@ -17,6 +17,9 @@
  */
 import { serveStdio } from "@modelcontextprotocol/server/stdio";
 import { McpServer } from "@modelcontextprotocol/server";
+import { loadSkills } from "@modelcontextprotocol/server/ext/skills/node";
+import path from "path";
+import { fileURLToPath } from "url";
 import * as line from "@line/bot-sdk";
 import { LINE_BOT_MCP_SERVER_VERSION, USER_AGENT } from "./version.js";
 import CancelRichMenuDefault from "./tools/cancelRichMenuDefault.js";
@@ -30,7 +33,6 @@ import GetRichMenuList from "./tools/getRichMenuList.js";
 import DeleteRichMenu from "./tools/deleteRichMenu.js";
 import SetRichMenuDefault from "./tools/setRichMenuDefault.js";
 import CreateRichMenu from "./tools/createRichMenu.js";
-import CreateRichMenuFromImage from "./tools/createRichMenuFromImage.js";
 import GetRichMenuAssignment from "./tools/getRichMenuAssignment.js";
 import GetFollowerIds from "./tools/getFollowerIds.js";
 import GetGroupSummary from "./tools/getGroupSummary.js";
@@ -52,6 +54,12 @@ const lineBotClient = line.LineBotClient.fromChannelAccessToken({
   },
 });
 
+// Agent Skills served over MCP (e.g. how to design and publish a rich menu).
+const skillsRoot =
+  process.env.SKILLS_PATH ||
+  path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "skills");
+const skills = await loadSkills(skillsRoot);
+
 serveStdio(
   () => {
     const server = new McpServer({
@@ -70,10 +78,10 @@ serveStdio(
     new SetRichMenuDefault(lineBotClient).register(server);
     new CancelRichMenuDefault(lineBotClient).register(server);
     new CreateRichMenu(lineBotClient).register(server);
-    new CreateRichMenuFromImage(lineBotClient).register(server);
     new GetRichMenuAssignment(lineBotClient, destinationId).register(server);
     new GetFollowerIds(lineBotClient).register(server);
     new GetGroupSummary(lineBotClient).register(server);
+    skills.attach(server);
 
     return server;
   },

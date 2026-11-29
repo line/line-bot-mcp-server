@@ -12,7 +12,7 @@
   },
   "files": [
     "dist",
-    "richmenu-template"
+    "skills"
   ],
   "scripts": {
     "build": "npm run format:check && npm run typecheck:test && npm run clean && tsc && node scripts/chmod-bin.mjs",
@@ -39,8 +39,6 @@
   "bugs": "https://github.com/line/line-bot-mcp-server/issues",
   "dependencies": {
     "@line/bot-sdk": "^11.0.1",
-    "@marp-team/marp-core": "^4.1.0",
-    "puppeteer": "^25.0.0",
     "zod": "^4.2.0",
     "@modelcontextprotocol/server": "^2.0.0"
   },
