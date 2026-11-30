@@ -89,12 +89,25 @@
     - Show which rich menu is assigned to whom: the default rich menu for all users, the rich menu linked to a specific user, and which of them that user actually sees. Useful to confirm the result of `set_rich_menu_default` without opening the LINE app.
     - **Inputs:**
       - `userId` (string?): The ID of the user to check the linked rich menu for. Defaults to DESTINATION_USER_ID. When neither is set, only the default rich menu is returned.
-14. **get_follower_ids**
+14. **set_rich_menu_alias**
+    - Point a rich menu alias at a rich menu. The alias is created if it does not exist, and moved if it points at another rich menu. Aliases are what a `richmenuswitch` action refers to, so this is how tab-style rich menus are wired together.
+    - **Inputs:**
+      - `richMenuAliasId` (string): The alias ID, unique in the LINE Official Account. Up to 32 characters.
+      - `richMenuId` (string): The ID of the rich menu the alias should point at.
+15. **get_rich_menu_alias_list**
+    - Get the list of rich menu aliases and the rich menu each alias points at.
+    - **Inputs:**
+      - None
+16. **delete_rich_menu_alias**
+    - Delete a rich menu alias. The rich menu it points at is not deleted.
+    - **Inputs:**
+      - `richMenuAliasId` (string): The ID of the rich menu alias to delete.
+17. **get_follower_ids**
     - Get a list of user IDs of users who have added the LINE Official Account as a friend. This allows you to obtain user IDs for sending messages without manually preparing them.
     - **Inputs:**
       - `start` (string?): Continuation token to get the next array of user IDs. Returned in the `next` property of a previous response.
       - `limit` (number?): The maximum number of user IDs to retrieve in a single request.
-15. **get_group_summary**
+18. **get_group_summary**
     - Get the group chat summary including group ID, group name, and group icon URL, using the group ID.
     - **Inputs:**
       - `groupId` (string): The group ID of the target group chat.

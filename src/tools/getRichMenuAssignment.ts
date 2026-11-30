@@ -5,13 +5,8 @@ import {
   createErrorResponse,
   createSuccessResponse,
 } from "../common/response.js";
+import { isNotFound } from "../common/lineApiError.js";
 import { AbstractTool } from "./AbstractTool.js";
-
-// LINE returns 404 when no rich menu is assigned, which is a normal state here.
-const isNotFound = (error: unknown): boolean =>
-  typeof error === "object" &&
-  error !== null &&
-  (error as { status?: number }).status === 404;
 
 async function richMenuIdOrNull(
   request: () => Promise<{ richMenuId: string }>,

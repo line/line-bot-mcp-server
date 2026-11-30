@@ -123,6 +123,53 @@ describe("get_rich_menu_assignment tool", () => {
     });
   });
 
+  it("shows the linked rich menu when there is no default", async () => {
+    vi.mocked(mockLineClient.getDefaultRichMenuId).mockRejectedValue(
+      notFound(),
+    );
+    vi.mocked(mockLineClient.getRichMenuIdOfUser).mockResolvedValue({
+      richMenuId: "richmenu-user",
+    } as never);
+
+    const result = await callTool();
+
+    expect(parse(result)).toMatchObject({
+      defaultRichMenuId: null,
+      userRichMenuId: "richmenu-user",
+      displayedRichMenuId: "richmenu-user",
+      displayedBecause: "linked to the user",
+    });
+  });
+
+  it("returns an error when the user lookup fails with something other than 404", async () => {
+    vi.mocked(mockLineClient.getDefaultRichMenuId).mockResolvedValue({
+      richMenuId: "richmenu-default",
+    } as never);
+    vi.mocked(mockLineClient.getRichMenuIdOfUser).mockRejectedValue(
+      Object.assign(new Error("Invalid user ID"), { status: 400 }),
+    );
+
+    const result = await callTool({ userId: "not-a-user-id" });
+
+    expect(result.isError).toBe(true);
+    expect(
+      (result.content as Array<{ type: string; text: string }>)[0].text,
+    ).toContain("Failed to get rich menu assignment: Invalid user ID");
+  });
+
+  it("does not modify anything", async () => {
+    vi.mocked(mockLineClient.getDefaultRichMenuId).mockResolvedValue({
+      richMenuId: "richmenu-default",
+    } as never);
+    vi.mocked(mockLineClient.getRichMenuIdOfUser).mockRejectedValue(notFound());
+
+    await callTool();
+
+    expect(mockLineClient.setDefaultRichMenu).not.toHaveBeenCalled();
+    expect(mockLineClient.cancelDefaultRichMenu).not.toHaveBeenCalled();
+    expect(mockLineClient.deleteRichMenu).not.toHaveBeenCalled();
+  });
+
   it("returns an error when LINE fails with something other than 404", async () => {
     vi.mocked(mockLineClient.getDefaultRichMenuId).mockRejectedValue(
       Object.assign(new Error("Unauthorized"), { status: 401 }),

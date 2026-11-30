@@ -85,6 +85,18 @@
       "description": "Show which rich menu is assigned to whom"
     },
     {
+      "name": "set_rich_menu_alias",
+      "description": "Point a rich menu alias at a rich menu"
+    },
+    {
+      "name": "get_rich_menu_alias_list",
+      "description": "Get the list of rich menu aliases"
+    },
+    {
+      "name": "delete_rich_menu_alias",
+      "description": "Delete a rich menu alias"
+    },
+    {
       "name": "get_follower_ids",
       "description": "Get a list of user IDs of followers"
     }

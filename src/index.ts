@@ -35,6 +35,9 @@ import SetRichMenuDefault from "./tools/setRichMenuDefault.js";
 import CreateRichMenu from "./tools/createRichMenu.js";
 import CreateRichMenuFromImage from "./tools/createRichMenuFromImage.js";
 import GetRichMenuAssignment from "./tools/getRichMenuAssignment.js";
+import SetRichMenuAlias from "./tools/setRichMenuAlias.js";
+import GetRichMenuAliasList from "./tools/getRichMenuAliasList.js";
+import DeleteRichMenuAlias from "./tools/deleteRichMenuAlias.js";
 import GetFollowerIds from "./tools/getFollowerIds.js";
 import GetGroupSummary from "./tools/getGroupSummary.js";
 
@@ -81,6 +84,9 @@ serveStdio(
     new CreateRichMenu(lineBotClient).register(server);
     new CreateRichMenuFromImage(lineBotClient).register(server);
     new GetRichMenuAssignment(lineBotClient, destinationId).register(server);
+    new SetRichMenuAlias(lineBotClient).register(server);
+    new GetRichMenuAliasList(lineBotClient).register(server);
+    new DeleteRichMenuAlias(lineBotClient).register(server);
     new GetFollowerIds(lineBotClient).register(server);
     new GetGroupSummary(lineBotClient).register(server);
     skills.attach(server);

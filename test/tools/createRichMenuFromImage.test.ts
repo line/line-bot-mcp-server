@@ -7,6 +7,8 @@ import os from "os";
 import path from "path";
 import CreateRichMenuFromImage, {
   detectImageContentType,
+  findAreaViolations,
+  loadRichMenuImage,
   readImageDimensions,
 } from "../../src/tools/createRichMenuFromImage.js";
 
@@ -370,6 +372,286 @@ describe("create_rich_menu_from_image tool", () => {
     expect(mockLineClient.setRichMenuImage).not.toHaveBeenCalled();
     expect(mockLineClient.deleteRichMenu).not.toHaveBeenCalled();
   });
+
+  // An input rejected by the schema may be returned or thrown by the SDK.
+  const callToolSafely = async (args: Record<string, unknown>) => {
+    try {
+      return await callTool(args);
+    } catch (error) {
+      return {
+        isError: true,
+        content: [{ type: "text", text: String(error) }],
+      };
+    }
+  };
+
+  const oneArea = (bounds: Record<string, number>) => [
+    { bounds, action: { type: "message", label: "Hello", text: "hello" } },
+  ];
+
+  it("does not delete the rich menu when everything succeeds", async () => {
+    const imagePath = writeTempFile(makePngBuffer(2500, 1686), ".png");
+
+    await callTool({ imagePath, chatBarText: "Menu", areas: AREAS });
+
+    expect(mockLineClient.deleteRichMenu).not.toHaveBeenCalled();
+  });
+
+  it("uploads exactly the bytes of the file", async () => {
+    const buffer = makePngBuffer(2500, 1686, 4096);
+    buffer.fill(7, 100);
+    const imagePath = writeTempFile(buffer, ".png");
+
+    await callTool({ imagePath, chatBarText: "Menu", areas: AREAS });
+
+    const blob = vi.mocked(mockLineClient.setRichMenuImage).mock
+      .calls[0][1] as Blob;
+    expect(Buffer.from(await blob.arrayBuffer()).equals(buffer)).toBe(true);
+  });
+
+  it("passes richmenuswitch actions through for tab-style menus", async () => {
+    const imagePath = writeTempFile(makePngBuffer(2500, 1686), ".png");
+    const areas = [
+      {
+        bounds: { x: 0, y: 0, width: 1250, height: 300 },
+        action: {
+          type: "richmenuswitch",
+          label: "Tab B",
+          richMenuAliasId: "menu-tab-b",
+          data: "switched-to-tab-b",
+        },
+      },
+      {
+        bounds: { x: 0, y: 300, width: 2500, height: 1386 },
+        action: { type: "uri", label: "News", uri: "https://example.com" },
+      },
+    ];
+
+    const result = await callTool({ imagePath, chatBarText: "Tabs", areas });
+
+    expect(result.isError).toBeFalsy();
+    expect(mockLineClient.createRichMenu).toHaveBeenCalledWith(
+      expect.objectContaining({ areas }),
+    );
+  });
+
+  it("accepts areas that touch the right and bottom edges", async () => {
+    const imagePath = writeTempFile(makePngBuffer(2500, 1686), ".png");
+
+    const result = await callTool({
+      imagePath,
+      chatBarText: "Menu",
+      areas: oneArea({ x: 2499, y: 1685, width: 1, height: 1 }),
+    });
+
+    expect(result.isError).toBeFalsy();
+  });
+
+  it("rejects an area that is one pixel too wide", async () => {
+    const imagePath = writeTempFile(makePngBuffer(2500, 1686), ".png");
+
+    const result = await callTool({
+      imagePath,
+      chatBarText: "Menu",
+      areas: oneArea({ x: 0, y: 0, width: 2501, height: 1686 }),
+    });
+
+    expect(result.isError).toBe(true);
+    expect(textOf(result)).toContain("areas[0]");
+    expectNothingSentToLine();
+  });
+
+  it("rejects an area that only overflows the bottom edge", async () => {
+    const imagePath = writeTempFile(makePngBuffer(2500, 1686), ".png");
+
+    const result = await callTool({
+      imagePath,
+      chatBarText: "Menu",
+      areas: oneArea({ x: 0, y: 1000, width: 100, height: 687 }),
+    });
+
+    expect(result.isError).toBe(true);
+    expect(textOf(result)).toContain("areas[0]");
+    expectNothingSentToLine();
+  });
+
+  it("names only the areas that do not fit", async () => {
+    const imagePath = writeTempFile(makePngBuffer(2500, 1686), ".png");
+
+    const result = await callTool({
+      imagePath,
+      chatBarText: "Menu",
+      areas: [
+        ...oneArea({ x: 0, y: 0, width: 1250, height: 1686 }),
+        ...oneArea({ x: 1250, y: 0, width: 1251, height: 1686 }),
+      ],
+    });
+
+    const text = textOf(result);
+    expect(text).not.toContain("areas[0]");
+    expect(text).toContain("areas[1]");
+  });
+
+  it("accepts 20 areas", async () => {
+    const imagePath = writeTempFile(makePngBuffer(2500, 1686), ".png");
+    const areas = Array.from({ length: 20 }, (_, index) => ({
+      bounds: { x: index * 125, y: 0, width: 125, height: 1686 },
+      action: { type: "message", label: `Item ${index}`, text: `${index}` },
+    }));
+
+    const result = await callTool({ imagePath, chatBarText: "Menu", areas });
+
+    expect(result.isError).toBeFalsy();
+    expect(
+      vi.mocked(mockLineClient.createRichMenu).mock.calls[0][0].areas,
+    ).toHaveLength(20);
+  });
+
+  it("rejects a directory given as imagePath", async () => {
+    const result = await callTool({
+      imagePath: os.tmpdir(),
+      chatBarText: "Menu",
+      areas: AREAS,
+    });
+
+    expect(result.isError).toBe(true);
+    expect(textOf(result)).toContain("Image file not found");
+    expectNothingSentToLine();
+  });
+
+  it("rejects a PNG whose header is cut off", async () => {
+    const imagePath = writeTempFile(
+      makePngBuffer(2500, 1686).subarray(0, 12),
+      ".png",
+    );
+
+    const result = await callTool({
+      imagePath,
+      chatBarText: "Menu",
+      areas: AREAS,
+    });
+
+    expect(result.isError).toBe(true);
+    expect(textOf(result)).toContain("Invalid PNG file");
+    expectNothingSentToLine();
+  });
+
+  it("rejects a JPEG without a frame header", async () => {
+    const imagePath = writeTempFile(
+      Buffer.from([0xff, 0xd8, 0xff, 0xd9]),
+      ".jpg",
+    );
+
+    const result = await callTool({
+      imagePath,
+      chatBarText: "Menu",
+      areas: AREAS,
+    });
+
+    expect(result.isError).toBe(true);
+    expect(textOf(result)).toContain("Invalid JPEG file");
+    expectNothingSentToLine();
+  });
+
+  it("rejects an image whose height alone differs from size", async () => {
+    const imagePath = writeTempFile(makePngBuffer(2500, 1685), ".png");
+
+    const result = await callTool({
+      imagePath,
+      chatBarText: "Menu",
+      areas: oneArea({ x: 0, y: 0, width: 100, height: 100 }),
+    });
+
+    expect(result.isError).toBe(true);
+    expect(textOf(result)).toContain(
+      "The image is 2500x1685 but size is 2500x1686",
+    );
+    expectNothingSentToLine();
+  });
+
+  it("accepts an aspect ratio of exactly 1.45", async () => {
+    // 1450 / 1000 = 1.45
+    const imagePath = writeTempFile(makePngBuffer(1450, 1000), ".png");
+
+    const result = await callTool({
+      imagePath,
+      chatBarText: "Menu",
+      size: { width: 1450, height: 1000 },
+      areas: oneArea({ x: 0, y: 0, width: 1450, height: 1000 }),
+    });
+
+    expect(result.isError).toBeFalsy();
+  });
+
+  it("rejects an aspect ratio just below 1.45", async () => {
+    const imagePath = writeTempFile(makePngBuffer(1449, 1000), ".png");
+
+    const result = await callTool({
+      imagePath,
+      chatBarText: "Menu",
+      size: { width: 1449, height: 1000 },
+      areas: oneArea({ x: 0, y: 0, width: 1449, height: 1000 }),
+    });
+
+    expect(result.isError).toBe(true);
+    expect(textOf(result)).toContain("Aspect ratio (width/height) is 1.449");
+    expectNothingSentToLine();
+  });
+
+  it.each([
+    ["no areas", { areas: [] }],
+    [
+      "21 areas",
+      {
+        areas: Array.from({ length: 21 }, (_, index) => ({
+          bounds: { x: index * 100, y: 0, width: 100, height: 100 },
+          action: { type: "message", label: "a", text: "a" },
+        })),
+      },
+    ],
+    [
+      "a negative x",
+      { areas: oneArea({ x: -1, y: 0, width: 10, height: 10 }) },
+    ],
+    ["a zero width", { areas: oneArea({ x: 0, y: 0, width: 0, height: 10 }) }],
+    [
+      "a fractional bound",
+      { areas: oneArea({ x: 0, y: 0, width: 833.33, height: 10 }) },
+    ],
+    [
+      "an area without an action",
+      { areas: [{ bounds: { x: 0, y: 0, width: 10, height: 10 } }] },
+    ],
+    [
+      "an unknown action type",
+      {
+        areas: [
+          {
+            bounds: { x: 0, y: 0, width: 10, height: 10 },
+            action: { type: "teleport", label: "a" },
+          },
+        ],
+      },
+    ],
+    ["a size wider than 2500", { size: { width: 2501, height: 1686 } }],
+    ["a size narrower than 800", { size: { width: 799, height: 300 } }],
+    ["a size shorter than 250", { size: { width: 2500, height: 249 } }],
+    ["a fractional size", { size: { width: 2500.5, height: 1686 } }],
+    ["a missing chatBarText", { chatBarText: undefined }],
+    ["a missing imagePath", { imagePath: undefined }],
+  ])("rejects %s without calling LINE", async (_name, override) => {
+    const imagePath = writeTempFile(makePngBuffer(2500, 1686), ".png");
+
+    const result = await callToolSafely({
+      imagePath,
+      chatBarText: "Menu",
+      areas: AREAS,
+      ...override,
+    });
+
+    expect(result.isError).toBe(true);
+    expectNothingSentToLine();
+  });
 });
 
 describe("image header helpers", () => {
@@ -390,6 +672,77 @@ describe("image header helpers", () => {
     expect(
       readImageDimensions(makeJpegBuffer(1200, 405), "image/jpeg"),
     ).toEqual({ width: 1200, height: 405 });
+  });
+
+  it("reads the size from a progressive JPEG (SOF2)", () => {
+    const buffer = makeJpegBuffer(2500, 843);
+    buffer[buffer.indexOf(0xc0, 6)] = 0xc2;
+
+    expect(readImageDimensions(buffer, "image/jpeg")).toEqual({
+      width: 2500,
+      height: 843,
+    });
+  });
+
+  it("does not treat a DHT segment as a frame header", () => {
+    // SOI, a DHT segment (0xC4) with misleading bytes, then the real SOF0.
+    const dht = Buffer.from([0xff, 0xc4, 0x00, 0x09, 9, 9, 9, 9, 9, 9, 9]);
+    const jpeg = makeJpegBuffer(1600, 910);
+    const buffer = Buffer.concat([jpeg.subarray(0, 2), dht, jpeg.subarray(2)]);
+
+    expect(readImageDimensions(buffer, "image/jpeg")).toEqual({
+      width: 1600,
+      height: 910,
+    });
+  });
+
+  it("throws when a PNG header is too short", () => {
+    expect(() =>
+      readImageDimensions(makePngBuffer(1, 1).subarray(0, 20), "image/png"),
+    ).toThrow("Invalid PNG file");
+  });
+
+  it("does not detect an empty or tiny file as an image", () => {
+    expect(detectImageContentType(Buffer.alloc(0))).toBeUndefined();
+    expect(detectImageContentType(Buffer.from([0xff, 0xd8]))).toBeUndefined();
+  });
+
+  it("finds no violations for areas that tile the rich menu", () => {
+    expect(
+      findAreaViolations(
+        [
+          { bounds: { x: 0, y: 0, width: 833, height: 843 } },
+          { bounds: { x: 833, y: 0, width: 834, height: 843 } },
+          { bounds: { x: 1667, y: 0, width: 833, height: 843 } },
+        ],
+        { width: 2500, height: 843 },
+      ),
+    ).toEqual([]);
+  });
+
+  it("reports each area that leaves the rich menu", () => {
+    const violations = findAreaViolations(
+      [
+        { bounds: { x: 0, y: 0, width: 2500, height: 844 } },
+        { bounds: { x: 0, y: 0, width: 10, height: 10 } },
+        { bounds: { x: 2000, y: 0, width: 501, height: 10 } },
+      ],
+      { width: 2500, height: 843 },
+    );
+
+    expect(violations).toHaveLength(2);
+    expect(violations[0]).toContain("areas[0]");
+    expect(violations[1]).toContain("areas[2]");
+  });
+
+  it("loads a valid image with its content type and size", () => {
+    const imagePath = writeTempFile(makeJpegBuffer(2500, 843), ".jpg");
+
+    const image = loadRichMenuImage(imagePath, { width: 2500, height: 843 });
+
+    expect(image.contentType).toBe("image/jpeg");
+    expect(image.dimensions).toEqual({ width: 2500, height: 843 });
+    fs.rmSync(imagePath, { force: true });
   });
 
   it("throws when a JPEG has no SOF segment", () => {

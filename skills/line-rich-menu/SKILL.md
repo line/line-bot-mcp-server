@@ -184,6 +184,40 @@ less, then look at it before showing it to the user. Flat colors and simple
 shapes keep a 2500x1686 PNG at a few hundred KB. If it is over 1 MB, simplify
 the drawing or export as JPEG.
 
+## Switching between menus (tabs)
+
+Two or more rich menus can act as tabs: tapping an area switches the user to
+another menu. The switch refers to the target by its **alias**, not by its
+`richMenuId`.
+
+1. Draw one image per tab. Each image shows all tabs, with its own tab drawn
+   as selected.
+2. Create each menu with `create_rich_menu_from_image`. For the area of another
+   tab, use a `richmenuswitch` action:
+
+   ```json
+   {
+     "bounds": { "x": 1250, "y": 0, "width": 1250, "height": 300 },
+     "action": {
+       "type": "richmenuswitch",
+       "label": "Tab B",
+       "richMenuAliasId": "menu-tab-b",
+       "data": "switched-to-tab-b"
+     }
+   }
+   ```
+
+3. Give every menu its alias with `set_rich_menu_alias`
+   (`menu-tab-a` -> menu A, `menu-tab-b` -> menu B). The alias in a
+   `richmenuswitch` action must exist when the user taps it.
+4. Ask the user, then set the first tab as default with
+   `set_rich_menu_default`.
+
+To change the picture of one tab, create a new rich menu and call
+`set_rich_menu_alias` again with the same alias and the new `richMenuId`. The
+other tabs keep working without any change. Then delete the old menu.
+`get_rich_menu_alias_list` shows where every alias points.
+
 ## Calling `create_rich_menu_from_image`
 
 ```json
