@@ -72,12 +72,24 @@ LINE公式アカウントとAI Agentを接続するために、LINE Messaging AP
         - `richmenuswitch`: 別のリッチメニューに切り替える
         - `clipboard`: テキストをクリップボードにコピーする
 
-12. **get_follower_ids**
+12. **create_rich_menu_from_image**
+    - 用意した画像とタップ領域からリッチメニューを作成する。デフォルトでは作成のみを行い、デフォルトのリッチメニューに設定するまで誰にも表示されない。
+    - LINEに送信する前に画像を検証する: PNGまたはJPEG、`size` と同じピクセルサイズ、幅800〜2500px、高さ250px以上、アスペクト比（幅÷高さ）1.45以上、最大1MB。
+    - **入力:**
+      - `imagePath` (string): ローカルのPNGまたはJPEGファイルの絶対パス。Dockerで実行する場合は、画像のあるディレクトリをマウントする。
+      - `chatBarText` (string): チャットバーに表示されるテキスト。リッチメニュー名としても使用される。
+      - `size` (object): リッチメニューの `width` と `height`（ピクセル）。例: 2500x1686、2500x843。画像はこのサイズと一致している必要がある。
+      - `areas` (array): リッチメニューのタップ領域。最小1つ、最大20個まで指定できる。各領域は `size` の中に収まっている必要がある。
+        - `bounds` (object): 領域の `x`、`y`、`width`、`height`（ピクセル）。
+        - `action` (object): 領域をタップしたときのアクション。`create_rich_menu` と同じアクションタイプを指定できる。
+      - `richMenuAliasId` (string?): 作成したリッチメニューに向けるリッチメニューエイリアス（最大32文字）。エイリアスが無ければ作成し、別のリッチメニューを指していれば付け替える。タブ型のメニュー（`richmenuswitch`）や、1つのタブの画像の差し替えに使う。
+      - `setAsDefault` (boolean?): `true` にすると、作成したリッチメニューをすぐに全ユーザーに表示する。デフォルトは `false`。
+13. **get_follower_ids**
     - LINE公式アカウントを友だち追加しているユーザーのユーザーIDリストを取得する。これにより、DESTINATION_USER_IDを手動で準備せずにユーザーIDを取得できる。
     - **入力:**
       - `start` (string?): 次のユーザーID配列を取得するための継続トークン。前回のレスポンスの`next`プロパティから取得できる。
       - `limit` (number?): 1回のリクエストで取得するユーザーIDの最大数。
-13. **get_group_summary**
+14. **get_group_summary**
     - グループIDを使用して、グループID、グループ名、グループアイコンURLを含むグループチャットの概要情報を取得する。
     - **入力:**
       - `groupId` (string): 対象グループチャットのグループID。
