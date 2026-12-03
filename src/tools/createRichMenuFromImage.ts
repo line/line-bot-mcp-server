@@ -70,6 +70,9 @@ export function readImageDimensions(
     if (buffer.length < 24) {
       throw new Error("Invalid PNG file: the header is too short.");
     }
+    if (buffer.toString("latin1", 12, 16) !== "IHDR") {
+      throw new Error("Invalid PNG file: the IHDR chunk is missing.");
+    }
     return {
       width: buffer.readUInt32BE(16),
       height: buffer.readUInt32BE(20),
@@ -85,6 +88,20 @@ export function readImageDimensions(
       continue;
     }
     const marker = buffer[offset + 1];
+    if (marker === 0xff) {
+      // Fill byte before a marker.
+      offset++;
+      continue;
+    }
+    if (marker === 0xda || marker === 0xd9) {
+      // Start Of Scan / End Of Image: the frame header never comes after these.
+      break;
+    }
+    if (marker === 0x01 || (marker >= 0xd0 && marker <= 0xd8)) {
+      // TEM, RSTn and SOI have no length field.
+      offset += 2;
+      continue;
+    }
     if (
       marker >= 0xc0 &&
       marker <= 0xcf &&
@@ -119,7 +136,7 @@ export function loadRichMenuImage(
       `imagePath must be an absolute path, but got "${imagePath}". Pass the full path to the image file.`,
     );
   }
-  if (!fs.existsSync(imagePath) || !fs.statSync(imagePath).isFile()) {
+  if (!fs.statSync(imagePath, { throwIfNoEntry: false })?.isFile()) {
     throw new Error(
       `Image file not found at "${imagePath}". Pass the path to an existing PNG or JPEG file.`,
     );
@@ -207,6 +224,20 @@ const isNotFound = (error: unknown): boolean =>
   typeof error === "object" &&
   error !== null &&
   (error as { status?: number }).status === 404;
+
+/**
+ * Describe an error for the caller. LINE API errors carry the reason
+ * (e.g. which field is invalid) in the response body, not in the message.
+ */
+export function describeError(error: unknown): string {
+  if (!(error instanceof Error)) {
+    return String(error);
+  }
+  const body = (error as { body?: unknown }).body;
+  return typeof body === "string" && body.length > 0
+    ? `${error.message}: ${body}`
+    : error.message;
+}
 
 const boundsSchema = z.object({
   x: z.number().int().min(0).describe("Left edge of the area in pixels."),
@@ -305,9 +336,13 @@ export default class CreateRichMenuFromImage extends AbstractTool {
             .string()
             .min(1)
             .max(32)
+            .regex(
+              /^[a-zA-Z0-9_-]+$/,
+              "richMenuAliasId may only contain alphanumeric characters, underscores (_) and hyphens (-).",
+            )
             .optional()
             .describe(
-              "Optional. A rich menu alias (up to 32 characters) to point at the created rich menu. The alias is created if it does not exist and moved if it points at another rich menu. Use it for tab-style menus and to replace the image of one tab.",
+              "Optional. A rich menu alias (up to 32 characters; alphanumeric, _ and -) to point at the created rich menu. The alias is created if it does not exist and moved if it points at another rich menu. Use it for tab-style menus and to replace the image of one tab.",
             ),
           setAsDefault: z
             .boolean()
@@ -338,9 +373,7 @@ export default class CreateRichMenuFromImage extends AbstractTool {
         try {
           image = loadRichMenuImage(imagePath, size);
         } catch (error) {
-          return createErrorResponse(
-            error instanceof Error ? error.message : String(error),
-          );
+          return createErrorResponse(describeError(error));
         }
 
         const areaViolations = findAreaViolations(areas, size);
@@ -368,7 +401,7 @@ export default class CreateRichMenuFromImage extends AbstractTool {
           richMenuId = createRichMenuResponse.richMenuId;
         } catch (error) {
           return createErrorResponse(
-            `Failed to create the rich menu: ${error instanceof Error ? error.message : String(error)}`,
+            `Failed to create the rich menu: ${describeError(error)}`,
           );
         }
 
@@ -383,11 +416,11 @@ export default class CreateRichMenuFromImage extends AbstractTool {
           try {
             await this.client.deleteRichMenu(richMenuId);
           } catch (deleteError) {
-            cleanupError = `Failed to delete the rich menu ${richMenuId} that has no image: ${deleteError instanceof Error ? deleteError.message : String(deleteError)}. Delete it with delete_rich_menu.`;
+            cleanupError = `Failed to delete the rich menu ${richMenuId} that has no image: ${describeError(deleteError)}. Delete it with delete_rich_menu.`;
           }
           return createErrorResponse(
             JSON.stringify({
-              error: `Failed to upload the rich menu image: ${uploadError instanceof Error ? uploadError.message : String(uploadError)}`,
+              error: `Failed to upload the rich menu image: ${describeError(uploadError)}`,
               richMenuId,
               rolledBack: cleanupError === undefined,
               cleanupError,
@@ -404,7 +437,7 @@ export default class CreateRichMenuFromImage extends AbstractTool {
           } catch (error) {
             return createErrorResponse(
               JSON.stringify({
-                error: `The rich menu was created, but pointing the alias "${richMenuAliasId}" at it failed: ${error instanceof Error ? error.message : String(error)}`,
+                error: `The rich menu was created, but pointing the alias "${richMenuAliasId}" at it failed: ${describeError(error)}`,
                 richMenuId,
                 isDefault: false,
               }),
@@ -418,7 +451,7 @@ export default class CreateRichMenuFromImage extends AbstractTool {
           } catch (error) {
             return createErrorResponse(
               JSON.stringify({
-                error: `The rich menu was created, but setting it as the default failed: ${error instanceof Error ? error.message : String(error)}. Retry with set_rich_menu_default.`,
+                error: `The rich menu was created, but setting it as the default failed: ${describeError(error)}. Retry with set_rich_menu_default.`,
                 richMenuId,
                 alias,
                 isDefault: false,

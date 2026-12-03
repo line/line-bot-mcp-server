@@ -7,6 +7,7 @@ import os from "os";
 import path from "path";
 import CreateRichMenuFromImage, {
   detectImageContentType,
+  describeError,
   findAreaViolations,
   loadRichMenuImage,
   readImageDimensions,
@@ -371,6 +372,26 @@ describe("create_rich_menu_from_image tool", () => {
     expect(textOf(result)).toContain("create failed");
     expect(mockLineClient.setRichMenuImage).not.toHaveBeenCalled();
     expect(mockLineClient.deleteRichMenu).not.toHaveBeenCalled();
+  });
+
+  it("includes the LINE API response body in the error", async () => {
+    const imagePath = writeTempFile(makePngBuffer(2500, 1686), ".png");
+    vi.mocked(mockLineClient.createRichMenu).mockRejectedValue(
+      Object.assign(new Error("400 - Bad Request"), {
+        status: 400,
+        body: '{"message":"chatBarText is too long"}',
+      }),
+    );
+
+    const result = await callTool({
+      imagePath,
+      chatBarText: "Menu",
+      areas: AREAS,
+    });
+
+    expect(result.isError).toBe(true);
+    expect(textOf(result)).toContain("400 - Bad Request");
+    expect(textOf(result)).toContain("chatBarText is too long");
   });
 
   // An input rejected by the schema may be returned or thrown by the SDK.
@@ -909,6 +930,10 @@ describe("create_rich_menu_from_image tool", () => {
         "an alias longer than 32 characters",
         { richMenuAliasId: "a".repeat(33) },
       ],
+      [
+        "an alias with unsupported characters",
+        { richMenuAliasId: "menu tab/a" },
+      ],
       ["a non-boolean setAsDefault", { setAsDefault: "yes" }],
     ])("rejects %s without calling LINE", async (_name, override) => {
       const result = await callToolSafely({ ...base(), ...override });
@@ -960,6 +985,48 @@ describe("image header helpers", () => {
       width: 1600,
       height: 910,
     });
+  });
+
+  it("skips fill bytes before a JPEG marker", () => {
+    const jpeg = makeJpegBuffer(1600, 910);
+    const buffer = Buffer.concat([
+      jpeg.subarray(0, 2),
+      Buffer.from([0xff, 0xff, 0xff]),
+      jpeg.subarray(2),
+    ]);
+
+    expect(readImageDimensions(buffer, "image/jpeg")).toEqual({
+      width: 1600,
+      height: 910,
+    });
+  });
+
+  it("does not look for a JPEG frame header in the scan data", () => {
+    // SOI, SOS, then bytes that look like a SOF0 segment.
+    const jpeg = makeJpegBuffer(1600, 910);
+    const sos = Buffer.from([0xff, 0xda, 0x00, 0x02]);
+    const buffer = Buffer.concat([jpeg.subarray(0, 2), sos, jpeg.subarray(6)]);
+
+    expect(() => readImageDimensions(buffer, "image/jpeg")).toThrow(
+      "Invalid JPEG file",
+    );
+  });
+
+  it("throws when a PNG does not start with an IHDR chunk", () => {
+    const buffer = makePngBuffer(2500, 1686);
+    buffer.write("IDAT", 12, "ascii");
+
+    expect(() => readImageDimensions(buffer, "image/png")).toThrow(
+      "IHDR chunk is missing",
+    );
+  });
+
+  it("describes errors with and without a response body", () => {
+    expect(describeError(new Error("boom"))).toBe("boom");
+    expect(describeError("boom")).toBe("boom");
+    expect(
+      describeError(Object.assign(new Error("400"), { body: "details" })),
+    ).toBe("400: details");
   });
 
   it("throws when a PNG header is too short", () => {
