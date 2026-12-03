@@ -77,6 +77,10 @@
       "description": "Create a rich menu from actions, upload its image, and set it as default"
     },
     {
+      "name": "create_rich_menu_from_image",
+      "description": "Create a rich menu from an image you prepared and its tappable areas"
+    },
+    {
       "name": "get_follower_ids",
       "description": "Get a list of user IDs of followers"
     }
