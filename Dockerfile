@@ -1,4 +1,4 @@
-FROM node:26.13-alpine AS builder
+FROM node:26.14-alpine AS builder
 
 COPY . /app
 
