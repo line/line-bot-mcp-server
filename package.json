@@ -39,21 +39,18 @@
   "bugs": "https://github.com/line/line-bot-mcp-server/issues",
   "dependencies": {
     "@line/bot-sdk": "^11.0.1",
-    "@marp-team/marp-core": "^4.1.0",
-    "puppeteer": "^25.0.0",
-    "zod": "^4.2.0",
-    "@modelcontextprotocol/server": "^2.0.0"
+    "@marp-team/marp-core": "^5.0.2",
+    "@modelcontextprotocol/server": "^2.0.0",
+    "puppeteer": "^26.0.0",
+    "zod": "^4.2.0"
   },
   "devDependencies": {
     "@modelcontextprotocol/client": "^2.0.0",
-    "@types/node": "^24.9.2",
+    "@types/node": "^26.0.0",
     "prettier": "^3.8.3",
     "publint": "^0.3.21",
     "typescript": "^7.0.0",
     "vitest": "^5.0.0"
-  },
-  "overrides": {
-    "@xmldom/xmldom": "^0.9.12"
   },
   "license": "Apache-2.0"
 }

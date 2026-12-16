@@ -1,4 +1,4 @@
-FROM node:24.21-alpine AS builder
+FROM node:26.14-alpine AS builder
 
 COPY . /app
 
@@ -9,7 +9,7 @@ RUN --mount=type=cache,target=/root/.npm-production npm ci --ignore-scripts
 RUN --mount=type=cache,target=/root/.npm npm run build
 
 # --- Release Stage ---
-FROM node:24-alpine AS release
+FROM node:26-alpine AS release
 
 # Install necessary tools and base fonts
 RUN apk add --no-cache \
