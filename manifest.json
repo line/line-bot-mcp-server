@@ -79,6 +79,10 @@
     {
       "name": "get_follower_ids",
       "description": "Get a list of user IDs of followers"
+    },
+    {
+      "name": "get_number_of_followers",
+      "description": "Get the number of followers, targeted reaches, and blocks as of a date"
     }
   ],
   "keywords": [

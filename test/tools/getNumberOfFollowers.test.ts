@@ -53,6 +53,38 @@ describe("get_number_of_followers tool", () => {
     expect(JSON.parse(text)).toEqual(followersData);
   });
 
+  it.each(["unready", "out_of_service"])(
+    "passes through status %s with null counts",
+    async status => {
+      const followersData = {
+        status,
+        followers: null,
+        targetedReaches: null,
+        blocks: null,
+      };
+      vi.mocked(mockLineClient.getNumberOfFollowers).mockResolvedValue(
+        followersData as never,
+      );
+
+      const result = await client.callTool({
+        name: "get_number_of_followers",
+        arguments: { date: "20161031" },
+      });
+
+      expect(result.isError).toBeFalsy();
+      const text = (result.content as Array<{ type: string; text: string }>)[0]
+        .text;
+      expect(JSON.parse(text)).toEqual(followersData);
+    },
+  );
+
+  it("describes the unready and out_of_service statuses", async () => {
+    const { tools } = await client.listTools();
+    const tool = tools.find(t => t.name === "get_number_of_followers");
+    expect(tool?.description).toContain("unready");
+    expect(tool?.description).toContain("out_of_service");
+  });
+
   it("returns an error response when LINE API fails", async () => {
     vi.mocked(mockLineClient.getNumberOfFollowers).mockRejectedValue(
       new Error("Bad request"),

@@ -21,7 +21,7 @@ export default class GetNumberOfFollowers extends AbstractTool {
       {
         title: "Get Number of Followers",
         description:
-          "Get the number of followers of the LINE Official Account as of a specified date: total friend adds (followers), users reachable by targeted messages (targetedReaches), and users blocking the account (blocks). If status is 'unready', the numbers for that date have not been calculated yet.",
+          "Get the number of followers of the LINE Official Account as of a specified date: total friend adds (followers), users reachable by targeted messages (targetedReaches), and users blocking the account (blocks). The counts are null unless status is 'ready'. 'unready' means the numbers for that date are still being calculated (usually takes about a day), so try again later. 'out_of_service' means the date is before November 1, 2016, when follower counts started; this will not change, so do not retry.",
         inputSchema: z.object({
           date: z
             .string()
