@@ -208,3 +208,15 @@ npx @modelcontextprotocol/inspector node dist/index.js \
 ```
 
 これにより、MCP Inspector インターフェースが起動し、LINE Bot MCP Server のツールを操作して機能をテストできます。
+
+## 貢献について
+
+このプロジェクトでは、2026年12月以降、Pull Requestを受け付けておりません。
+
+このプロジェクトをより良くしようとしてくださる皆さんに感謝します。
+
+不具合の報告や改善のアイデアは、ぜひ[Issue][issue-tracker]でお知らせください。
+コードを用意していただかなくても、困っていることや期待する動作を共有いただければ、
+私たち自身で実装を検討できます。
+
+[issue-tracker]: https://github.com/line/line-bot-mcp-server/issues
