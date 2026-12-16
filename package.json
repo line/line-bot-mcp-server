@@ -41,7 +41,7 @@
     "@line/bot-sdk": "^11.0.1",
     "@marp-team/marp-core": "^5.0.2",
     "@modelcontextprotocol/server": "^2.0.0",
-    "puppeteer": "^25.0.0",
+    "puppeteer": "^26.0.0",
     "zod": "^4.2.0"
   },
   "devDependencies": {
