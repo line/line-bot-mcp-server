@@ -17,5 +17,8 @@ export function createMockLineBotClient() {
     createRichMenu: vi.fn(),
     getFollowers: vi.fn(),
     setRichMenuImage: vi.fn(),
+    getRichMenuAlias: vi.fn(),
+    createRichMenuAlias: vi.fn(),
+    updateRichMenuAlias: vi.fn(),
   } as unknown as LineBotClient;
 }
