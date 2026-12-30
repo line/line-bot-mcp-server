@@ -74,12 +74,24 @@
         - `richmenuswitch`: For switching to another rich menu
         - `clipboard`: For copying text to clipboard
 
-12. **get_follower_ids**
+12. **create_rich_menu_from_image**
+    - Create a rich menu from an image you prepared and its tappable areas. By default the rich menu is only created; it is not shown to anyone until it is set as default.
+    - The image is checked before anything is sent to LINE: PNG or JPEG, the same pixel size as `size`, width 800-2500px, height 250px or more, aspect ratio (width/height) 1.45 or more, up to 1MB.
+    - **Inputs:**
+      - `imagePath` (string): Absolute path to a local PNG or JPEG file. When running with Docker, mount the directory that contains the image.
+      - `chatBarText` (string): Text displayed in chat bar, also used as rich menu name.
+      - `size` (object): `width` and `height` of the rich menu in pixels, e.g. 2500x1686 or 2500x843. The image must have exactly this size.
+      - `areas` (array): The tappable areas of the rich menu. You can specify minimum 1 to maximum 20 areas. Each area must fit inside `size`.
+        - `bounds` (object): `x`, `y`, `width` and `height` of the area in pixels.
+        - `action` (object): The action performed when the area is tapped. The same action types as `create_rich_menu` are available.
+      - `richMenuAliasId` (string?): A rich menu alias (up to 32 characters) to point at the created rich menu. The alias is created if it does not exist and moved if it points at another rich menu. Use it for tab-style menus (`richmenuswitch`) and to replace the image of one tab.
+      - `setAsDefault` (boolean?): Set `true` to show the created rich menu to all users at once. Defaults to `false`.
+13. **get_follower_ids**
     - Get a list of user IDs of users who have added the LINE Official Account as a friend. This allows you to obtain user IDs for sending messages without manually preparing them.
     - **Inputs:**
       - `start` (string?): Continuation token to get the next array of user IDs. Returned in the `next` property of a previous response.
       - `limit` (number?): The maximum number of user IDs to retrieve in a single request.
-13. **get_group_summary**
+14. **get_group_summary**
     - Get the group chat summary including group ID, group name, and group icon URL, using the group ID.
     - **Inputs:**
       - `groupId` (string): The group ID of the target group chat.

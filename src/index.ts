@@ -30,6 +30,7 @@ import GetRichMenuList from "./tools/getRichMenuList.js";
 import DeleteRichMenu from "./tools/deleteRichMenu.js";
 import SetRichMenuDefault from "./tools/setRichMenuDefault.js";
 import CreateRichMenu from "./tools/createRichMenu.js";
+import CreateRichMenuFromImage from "./tools/createRichMenuFromImage.js";
 import GetFollowerIds from "./tools/getFollowerIds.js";
 import GetGroupSummary from "./tools/getGroupSummary.js";
 import GetNumberOfFollowers from "./tools/getNumberOfFollowers.js";
@@ -69,6 +70,7 @@ serveStdio(
     new SetRichMenuDefault(lineBotClient).register(server);
     new CancelRichMenuDefault(lineBotClient).register(server);
     new CreateRichMenu(lineBotClient).register(server);
+    new CreateRichMenuFromImage(lineBotClient).register(server);
     new GetFollowerIds(lineBotClient).register(server);
     new GetGroupSummary(lineBotClient).register(server);
     new GetNumberOfFollowers(lineBotClient).register(server);
